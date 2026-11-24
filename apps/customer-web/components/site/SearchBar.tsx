@@ -6,12 +6,14 @@ export type SearchBarProps = {
   id?: string;
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
 };
 
 export default function SearchBar({
   id = "marketplace-search",
-  placeholder = "Search demo products",
-  className = ""
+  placeholder,
+  className = "",
+  disabled = false
 }: SearchBarProps) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,7 +26,7 @@ export default function SearchBar({
       className={`order-3 w-full lg:order-none lg:mx-auto lg:max-w-xl ${className}`}
     >
       <label htmlFor={id} className="sr-only">
-        Search the demonstration marketplace
+        {disabled ? "Sample search is unavailable in this preview" : "Search the demonstration marketplace"}
       </label>
       <div className="relative">
         <svg
@@ -41,8 +43,10 @@ export default function SearchBar({
         <input
           id={id}
           type="search"
-          placeholder={placeholder}
-          className="h-11 w-full rounded-2xl border border-ink-950/10 bg-surface-50 pl-11 pr-4 text-sm outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
+          placeholder={placeholder ?? (disabled ? "Sample search unavailable" : "Search demo products")}
+          disabled={disabled}
+          title={disabled ? "Search is not implemented in the mock catalog preview" : undefined}
+          className="h-11 w-full rounded-2xl border border-ink-950/10 bg-surface-50 pl-11 pr-4 text-sm outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-ink-500/70"
         />
       </div>
     </form>
