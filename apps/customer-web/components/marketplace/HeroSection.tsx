@@ -35,13 +35,13 @@ export default function HeroSection() {
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
               href="#featured-products"
-              className="rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-ink-950 outline-none transition hover:bg-brand-50 focus-visible:ring-4 focus-visible:ring-brand-300"
+              className="rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-ink-950 outline-none transition hover:bg-brand-50 focus-visible:ring-4 focus-visible:ring-brand-200"
             >
               Shop featured finds
             </Link>
             <Link
               href="#categories"
-              className="rounded-2xl border border-white/20 px-5 py-3 text-sm font-semibold text-white outline-none transition hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-brand-300"
+              className="rounded-2xl border border-white/20 px-5 py-3 text-sm font-semibold text-white outline-none transition hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-brand-200"
             >
               Browse categories
             </Link>

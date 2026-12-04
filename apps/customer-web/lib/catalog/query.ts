@@ -196,13 +196,30 @@ function compareProducts(a: CatalogProduct, b: CatalogProduct, sort: CatalogSort
   return result === 0 ? a.title.localeCompare(b.title) : result;
 }
 
-export function queryProducts(
+export function paginate(products: CatalogProduct[], query: CatalogQuery): CatalogResult {
+  const total = products.length;
+  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+  const page = Math.min(Math.max(1, query.page), totalPages);
+  const start = (page - 1) * query.pageSize;
+
+  return {
+    items: products.slice(start, start + query.pageSize),
+    page,
+    pageSize: query.pageSize,
+    total,
+    totalPages
+  };
+}
+
+export function sortProducts(products: CatalogProduct[], sort: CatalogSort): CatalogProduct[] {
+  return [...products].sort((a, b) => compareProducts(a, b, sort));
+}
+
+export function queryCatalogProducts(
   products: CatalogProduct[],
-  categorySlug: string,
   query: CatalogQuery
 ): CatalogResult {
   const filtered = products
-    .filter((product) => product.categorySlug === categorySlug)
     .filter((product) =>
       query.priceMin === undefined || product.price.amount >= query.priceMin
         ? query.priceMax === undefined || product.price.amount <= query.priceMax
@@ -214,20 +231,18 @@ export function queryProducts(
     .filter((product) => matchesValues([product.availability.tone], query.filters.availability))
     .filter((product) => matchesValues(product.attributes, query.filters.attributes))
     .filter((product) => matchesValues([product.vendor], query.filters.vendor))
-    .filter((product) => matchesValues(product.deliveryOptions, query.filters.delivery))
-    .sort((a, b) => compareProducts(a, b, query.sort));
+    .filter((product) => matchesValues(product.deliveryOptions, query.filters.delivery));
 
-  const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
-  const page = Math.min(Math.max(1, query.page), totalPages);
-  const start = (page - 1) * query.pageSize;
-  const items = filtered.slice(start, start + query.pageSize);
+  return paginate(sortProducts(filtered, query.sort), query);
+}
 
-  return {
-    items,
-    page,
-    pageSize: query.pageSize,
-    total,
-    totalPages
-  };
+export function queryProducts(
+  products: CatalogProduct[],
+  categorySlug: string,
+  query: CatalogQuery
+): CatalogResult {
+  return queryCatalogProducts(
+    products.filter((product) => product.categorySlug === categorySlug),
+    query
+  );
 }

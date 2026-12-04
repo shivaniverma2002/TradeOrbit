@@ -1,16 +1,16 @@
 import SectionHeading from "@/components/common/SectionHeading";
 import Container from "@/components/common/Container";
-import { demoCategories, demoNotice, type DemoCategory } from "@/lib/demo-data";
+import type { CatalogCategory } from "@/lib/catalog/types";
 import CategoryCard from "./CategoryCard";
 
 export type CategorySectionProps = {
-  categories?: DemoCategory[];
+  categories: CatalogCategory[];
   notice?: string;
 };
 
 export default function CategorySection({
-  categories = demoCategories,
-  notice = demoNotice
+  categories,
+  notice = "Demonstration catalog only: sample products, sample prices and no live inventory."
 }: CategorySectionProps) {
   return (
     <section id="categories" className="py-12 lg:py-16">

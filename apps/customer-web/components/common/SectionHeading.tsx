@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 
 export type SectionHeadingProps = {
   title: string;
+  as?: "h1" | "h2" | "h3";
   eyebrow?: string;
   description?: string;
   badge?: string;
@@ -10,6 +11,7 @@ export type SectionHeadingProps = {
 
 export default function SectionHeading({
   title,
+  as = "h2",
   eyebrow,
   description,
   badge,
@@ -23,9 +25,11 @@ export default function SectionHeading({
             {eyebrow}
           </p>
         ) : null}
-        <h2 className="mt-3 text-3xl font-semibold tracking-tight text-ink-950 sm:text-4xl">
-          {title}
-        </h2>
+        {createElement(
+          as,
+          { className: "mt-3 text-3xl font-semibold tracking-tight text-ink-950 sm:text-4xl" },
+          title
+        )}
         {description ? (
           <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-500 sm:text-base">
             {description}

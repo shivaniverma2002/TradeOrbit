@@ -52,7 +52,6 @@ export function useCatalog(slug: string) {
   const queryKey = buildQueryHref(pathname, query);
   const [state, setState] = useState<CatalogState>({ loading: true });
   const [announcement, setAnnouncement] = useState("");
-  const [savedSlugs, setSavedSlugs] = useState<string[]>([]);
   const [priceDraft, setPriceDraft] = useState<PriceDraft>({ min: "", max: "" });
 
   const filterOptions: CatalogFilterOptions = useMemo(
@@ -202,18 +201,6 @@ export function useCatalog(slug: string) {
     router.replace(nextSearch ? `${pathname}?${nextSearch}` : pathname, { scroll: false });
   }, [paramsKey, pathname, router]);
 
-  const toggleSaved = useCallback((slugToToggle: string, title: string) => {
-    setSavedSlugs((current) => {
-      const isSaved = current.includes(slugToToggle);
-      setAnnouncement(
-        isSaved ? `${title} removed from the sample wishlist.` : `${title} saved to the sample wishlist.`
-      );
-      return isSaved
-        ? current.filter((item) => item !== slugToToggle)
-        : [...current, slugToToggle];
-    });
-  }, []);
-
   const activeFilterCount = useMemo(() => {
     const filterCount = Object.values(query.filters).reduce((total, values) => total + values.length, 0);
     const priceCount = query.priceMin !== undefined || query.priceMax !== undefined ? 1 : 0;
@@ -230,13 +217,11 @@ export function useCatalog(slug: string) {
     priceDraft,
     priceDraftValidation,
     query,
-    savedSlugs,
     setPriceDraft,
     state,
     activeFilterCount,
     applyPriceRange,
     retry,
-    toggleFilter,
-    toggleSaved
+    toggleFilter
   };
 }

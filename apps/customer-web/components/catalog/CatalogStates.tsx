@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Container from "@/components/common/Container";
-import { mockCategories } from "@/lib/catalog/mock-data";
+import { catalogSource } from "@/lib/catalog/source";
 
 export function SkeletonCard() {
   return (
@@ -75,7 +75,7 @@ export function InvalidCategoryState() {
 export function CategoryNavigationLinks() {
   return (
     <div className="mt-6 flex flex-wrap justify-center gap-2">
-      {mockCategories.map((category) => (
+      {catalogSource.listCategories().map((category) => (
         <Link
           key={category.slug}
           href={`/categories/${category.slug}`}

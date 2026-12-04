@@ -1,6 +1,7 @@
 "use client";
 
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 export type SearchBarProps = {
   id?: string;
@@ -15,8 +16,18 @@ export default function SearchBar({
   className = "",
   disabled = false
 }: SearchBarProps) {
+  const router = useRouter();
+  const [term, setTerm] = useState("");
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (disabled) {
+      return;
+    }
+
+    const trimmed = term.trim();
+    router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
   }
 
   return (
@@ -44,10 +55,22 @@ export default function SearchBar({
           id={id}
           type="search"
           placeholder={placeholder ?? (disabled ? "Sample search unavailable" : "Search demo products")}
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
           disabled={disabled}
           title={disabled ? "Search is not implemented in the mock catalog preview" : undefined}
-          className="h-11 w-full rounded-2xl border border-ink-950/10 bg-surface-50 pl-11 pr-4 text-sm outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-ink-500/70"
+          className="h-11 w-full rounded-2xl border border-ink-950/10 bg-surface-50 pl-11 pr-12 text-sm outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-ink-500/70"
         />
+        <button
+          type="submit"
+          disabled={disabled}
+          aria-label="Submit sample product search"
+          className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-xl bg-brand-600 text-white outline-none transition hover:bg-brand-700 focus-visible:ring-4 focus-visible:ring-brand-100 disabled:cursor-not-allowed disabled:bg-brand-200"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4" aria-hidden="true">
+            <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
     </form>
   );

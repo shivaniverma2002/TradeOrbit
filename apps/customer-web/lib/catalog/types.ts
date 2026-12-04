@@ -16,6 +16,7 @@ export type CatalogCategory = {
   slug: string;
   name: string;
   description: string;
+  image: string;
 };
 
 export type CatalogProduct = {
@@ -88,10 +89,85 @@ export type CatalogResult = {
   totalPages: number;
 };
 
+export type CatalogVariant = {
+  id: string;
+  label: string;
+  priceAdjustment: number;
+};
+
+export type CatalogSpecification = {
+  label: string;
+  value: string;
+};
+
+export type CatalogReview = {
+  id: string;
+  author: string;
+  rating: number;
+  title: string;
+  body: string;
+  date: string;
+  verifiedPurchase: boolean;
+};
+
+export type CatalogProductDetail = {
+  slug: string;
+  description: string;
+  gallery: { src: string; alt: string }[];
+  variants: CatalogVariant[];
+  specifications: CatalogSpecification[];
+  vendorId: string;
+  deliveryEstimate: string;
+  returnPolicy: string;
+  reviews: CatalogReview[];
+  relatedProductIds: string[];
+  frequentlyBoughtTogetherIds: string[];
+};
+
+export type CatalogBrand = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+};
+
+export type CatalogCampaign = {
+  id: string;
+  slug: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+  terms: string;
+};
+
+export type CatalogVendor = {
+  id: string;
+  name: string;
+  headline: string;
+  description: string;
+  ratingLabel: string;
+  policySummary: string[];
+  operatingHours: string;
+  contactNote: string;
+};
+
 export interface CatalogSource {
   listCategories(): CatalogCategory[];
   getCategory(slug: string): CatalogCategory | undefined;
   getProduct(slug: string): CatalogProduct | undefined;
   listProducts(categorySlug: string, query: CatalogQuery): CatalogResult;
   getFilterOptions(categorySlug: string): CatalogFilterOptions;
+  getProductDetail(slug: string): CatalogProductDetail | undefined;
+  listBrands(): CatalogBrand[];
+  getBrand(slug: string): CatalogBrand | undefined;
+  listBrandProducts(slug: string): CatalogProduct[];
+  listCampaigns(): CatalogCampaign[];
+  getCampaign(slug: string): CatalogCampaign | undefined;
+  listCampaignProducts(slug: string): CatalogProduct[];
+  getVendor(id: string): CatalogVendor | undefined;
+  listVendorProducts(id: string): CatalogProduct[];
+  getRelatedProducts(slug: string): CatalogProduct[];
+  getFrequentlyBoughtTogether(slug: string): CatalogProduct[];
+  searchProducts(term: string, query: CatalogQuery): CatalogResult;
+  suggestProducts(term: string, limit?: number): CatalogProduct[];
 }

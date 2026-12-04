@@ -5,31 +5,36 @@ export const mockCategories: CatalogCategory[] = [
     id: "cat-electronics",
     slug: "electronics",
     name: "Electronics",
-    description: "Sample audio, cameras, wearables and everyday tech for the catalog preview."
+    description: "Sample audio, cameras, wearables and everyday tech for the catalog preview.",
+    image: "/images/category-electronics.svg"
   },
   {
     id: "cat-fashion",
     slug: "fashion",
     name: "Fashion",
-    description: "Sample apparel, accessories and wardrobe pieces for the catalog preview."
+    description: "Sample apparel, accessories and wardrobe pieces for the catalog preview.",
+    image: "/images/category-fashion.svg"
   },
   {
     id: "cat-home-living",
     slug: "home-living",
     name: "Home & Living",
-    description: "Sample desk, kitchen and living products for the catalog preview."
+    description: "Sample desk, kitchen and living products for the catalog preview.",
+    image: "/images/category-home.svg"
   },
   {
     id: "cat-beauty",
     slug: "beauty",
     name: "Beauty",
-    description: "Sample personal-care products for the catalog preview."
+    description: "Sample personal-care products for the catalog preview.",
+    image: "/images/category-beauty.svg"
   },
   {
     id: "cat-seasonal-picks",
     slug: "seasonal-picks",
     name: "Seasonal Picks",
-    description: "This sample category is intentionally empty so the empty-category state can be reviewed."
+    description: "This sample category is intentionally empty so the empty-category state can be reviewed.",
+    image: "/images/category-home.svg"
   }
 ];
 

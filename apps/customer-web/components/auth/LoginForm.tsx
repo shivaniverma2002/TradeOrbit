@@ -2,6 +2,7 @@
 
 import { type FormEvent, useRef, useState } from "react";
 import Link from "next/link";
+import { useCustomerAuth } from "@/lib/customer-auth";
 import { type LoginFailure, loginCustomer } from "@/lib/auth-client";
 import { validateLoginForm, type LoginFieldErrors } from "@/lib/auth-validation";
 import AuthDivider from "./AuthDivider";
@@ -24,6 +25,26 @@ type Feedback = {
   showVerifyLink?: boolean;
 };
 
+/**
+ * Maps a normalized login failure into safe, user-facing feedback.
+ *
+ * Purpose:
+ * - Keeps login error messaging consistent and avoids exposing raw backend details.
+ *
+ * Inputs:
+ * - `failure`: normalized login failure returned by `loginCustomer`.
+ *
+ * How it works step by step:
+ * 1. Inspects `failure.kind`.
+ * 2. Selects an appropriate feedback tone/title/message for that kind.
+ * 3. Adds a verification link hint only for email verification failures.
+ *
+ * Output:
+ * - A `Feedback` object consumed by the form alert UI.
+ *
+ * Errors/limitations:
+ * - Unknown failures fall back to generic messaging by design.
+ */
 function feedbackForFailure(failure: LoginFailure): Feedback {
   switch (failure.kind) {
     case "unconfigured":
@@ -76,7 +97,32 @@ function feedbackForFailure(failure: LoginFailure): Feedback {
   }
 }
 
+/**
+ * Renders the customer sign-in form and handles credential submission.
+ *
+ * Purpose:
+ * - Collects login credentials, validates them locally, and integrates with existing backend
+ *   session-cookie authentication.
+ *
+ * Inputs:
+ * - `returnTo`: safe internal path where the user should go after successful authentication.
+ *
+ * How it works step by step:
+ * 1. Manages local form, validation, submission, and feedback state.
+ * 2. On submit, validates fields and focuses the first invalid input.
+ * 3. Calls `loginCustomer` which uses the centralized credentialed API client.
+ * 4. Stores returned CSRF token in auth context memory and refreshes session state.
+ * 5. Redirects on `AUTHENTICATED`; shows safe feedback for verification/MFA/failure states.
+ *
+ * Output:
+ * - Login form JSX.
+ *
+ * Errors/side effects:
+ * - Performs network requests; may navigate browser on successful login.
+ * - Does not store session secrets or CSRF tokens in browser storage.
+ */
 export default function LoginForm({ returnTo }: LoginFormProps) {
+  const { refreshSession, setCsrfToken } = useCustomerAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
@@ -87,6 +133,28 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
   const isSubmittingRef = useRef(false);
   const isSubmitting = status === "submitting";
 
+  /**
+   * Handles login form submission.
+   *
+   * Purpose:
+   * - Validates user input and submits credentials to the existing backend login endpoint.
+   *
+   * Inputs:
+   * - `event`: form submit event.
+   *
+   * How it works step by step:
+   * 1. Prevents default browser submit and blocks double-submits.
+   * 2. Runs local validation and focuses first invalid field.
+   * 3. Calls `loginCustomer` and stores returned CSRF token in memory via auth context.
+   * 4. Refreshes session state and handles AUTHENTICATED/VERIFICATION_REQUIRED/MFA states.
+   * 5. Maps failures to safe feedback and always clears submitting state.
+   *
+   * Output:
+   * - Promise<void>; updates UI state and may navigate on success.
+   *
+   * Errors/side effects:
+   * - Network request to backend; possible browser navigation to `returnTo`.
+   */
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -116,7 +184,23 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
       const result = await loginCustomer({ identifier, password });
 
       if (result.ok) {
-        window.location.assign(returnTo);
+        setCsrfToken(result.csrfToken);
+        if (result.status === "AUTHENTICATED") {
+          await refreshSession();
+          window.location.assign(returnTo);
+          return;
+        }
+        if (result.status === "VERIFICATION_REQUIRED") {
+          await refreshSession();
+          setFeedback(feedbackForFailure({ kind: "email_unverified", code: "AUTH_ACCOUNT_NOT_VERIFIED" }));
+          return;
+        }
+        if (result.status === "MFA_REQUIRED" || result.status === "MFA_ENROLLMENT_REQUIRED") {
+          await refreshSession();
+          setFeedback(feedbackForFailure({ kind: "mfa_required", code: result.status }));
+          return;
+        }
+        setFeedback({ tone: "error", title: "We could not sign you in", message: "Check your details and try again." });
         return;
       }
 
@@ -133,6 +217,24 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
     }
   }
 
+  /**
+   * Shows an informational notice for the not-yet-connected Google sign-in button.
+   *
+   * Purpose:
+   * - Keeps the UI honest while preserving the planned Google entry point.
+   *
+   * Inputs:
+   * - None.
+   *
+   * How it works step by step:
+   * 1. Sets a non-error feedback message explaining Google sign-in is not connected.
+   *
+   * Output:
+   * - Void; updates local feedback state.
+   *
+   * Errors/side effects:
+   * - No network calls or auth state changes.
+   */
   function handleGoogleNotice() {
     setFeedback({
       tone: "info",

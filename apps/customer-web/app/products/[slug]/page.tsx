@@ -1,63 +1,114 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { notFound } from "next/navigation";
+import Breadcrumbs from "@/components/catalog/Breadcrumbs";
 import Container from "@/components/common/Container";
-import SiteFooter from "@/components/site/SiteFooter";
-import SiteHeader from "@/components/site/SiteHeader";
+import SectionHeading from "@/components/common/SectionHeading";
+import CustomerShell from "@/components/layout/CustomerShell";
+import DeliveryReturnPanel from "@/components/product/DeliveryReturnPanel";
+import ProductGallery from "@/components/product/ProductGallery";
+import ProductOptions from "@/components/product/ProductOptions";
+import ProductReviews from "@/components/product/ProductReviews";
+import RelatedProducts from "@/components/product/RelatedProducts";
 import { catalogSource } from "@/lib/catalog/source";
 
-type ProductPlaceholderPageProps = {
+type ProductDetailPageProps = {
   params: Promise<{ slug: string }>;
 };
 
-export async function generateMetadata({
-  params
-}: ProductPlaceholderPageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: ProductDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
   const product = catalogSource.getProduct(slug);
 
   return {
-    title: product ? `${product.title} — Placeholder | TradeOrbit` : "Placeholder | TradeOrbit",
-    description: "Placeholder product detail page for the isolated TradeOrbit mock catalog.",
+    title: product ? `${product.title} — Sample Product | TradeOrbit` : "Sample Product Not Found | TradeOrbit",
+    description: product
+      ? `Demonstration product detail for ${product.title}. All catalog values are illustrative mock data.`
+      : "The requested sample product is not available in the demonstration catalog.",
     robots: { index: false, follow: false }
   };
 }
 
-export default async function ProductPlaceholderPage({ params }: ProductPlaceholderPageProps) {
+export default async function ProductDetailPage({ params }: ProductDetailPageProps) {
   const { slug } = await params;
   const product = catalogSource.getProduct(slug);
+  const detail = catalogSource.getProductDetail(slug);
+
+  if (!product || !detail) {
+    notFound();
+  }
+
+  const category = catalogSource.getCategory(product.categorySlug);
+  const vendorName = catalogSource.getVendor(detail.vendorId)?.name;
+  const frequentlyBoughtTogether = catalogSource.getFrequentlyBoughtTogether(slug);
+  const relatedProducts = catalogSource.getRelatedProducts(slug);
 
   return (
-    <div className="min-h-dvh bg-surface-50">
-      <SiteHeader searchDisabled />
-      <main className="py-12">
-        <Container>
-          <div className="mx-auto max-w-3xl rounded-[2rem] border border-ink-950/5 bg-white p-8 shadow-sm sm:p-12">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">
-              Placeholder product detail
-            </p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink-950 sm:text-4xl">
-              {product?.title ?? "Sample product not found"}
-            </h1>
-            <p className="mt-4 text-sm leading-6 text-ink-500">
-              This route exists only so category cards have an explicit destination. Product detail
-              UI is not implemented yet, and all catalog values shown in this preview are
-              illustrative sample data.
-            </p>
-            {product ? (
-              <p className="mt-4 text-sm leading-6 text-ink-500">
-                Category: {product.category} · Brand: {product.brand} · Vendor: {product.vendor}
-              </p>
-            ) : null}
-            <Link
-              href={product ? `/categories/${product.categorySlug}` : "/categories/electronics"}
-              className="mt-8 inline-flex min-h-11 items-center rounded-2xl bg-brand-600 px-5 text-sm font-semibold text-white shadow-control outline-none transition hover:bg-brand-700 focus-visible:ring-4 focus-visible:ring-brand-100"
-            >
-              Back to sample category
-            </Link>
+    <CustomerShell>
+      <Container>
+        <Breadcrumbs
+          items={[
+            { label: "Home", href: "/" },
+            { label: "Categories", href: "/#categories" },
+            {
+              label: category?.name ?? product.category,
+              href: `/categories/${product.categorySlug}`
+            },
+            { label: product.title }
+          ]}
+        />
+
+        <div className="grid gap-10 pb-16 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+          <ProductGallery gallery={detail.gallery} title={product.title} />
+          <ProductOptions product={product} detail={detail} vendorName={vendorName} />
+        </div>
+
+        <section className="grid gap-8 border-t border-ink-950/5 py-16 lg:grid-cols-2">
+          <div>
+            <SectionHeading
+              eyebrow="Sample description"
+              title="About this demonstration product"
+              badge="Demo data"
+            />
+            <p className="mt-6 text-sm leading-7 text-ink-500">{detail.description}</p>
           </div>
-        </Container>
-      </main>
-      <SiteFooter />
-    </div>
+          <div className="rounded-[1.5rem] border border-ink-950/5 bg-white p-6 shadow-sm">
+            <h3 className="text-sm font-semibold text-ink-950">Illustrative specifications</h3>
+            <dl className="mt-4 divide-y divide-ink-950/5 text-sm">
+              {detail.specifications.map((specification) => (
+                <div key={specification.label} className="grid gap-1 py-3 sm:grid-cols-[10rem_1fr]">
+                  <dt className="font-medium text-ink-700">{specification.label}</dt>
+                  <dd className="text-ink-500">{specification.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <div className="pb-16">
+          <DeliveryReturnPanel detail={detail} />
+        </div>
+
+        <ProductReviews
+          productSlug={product.slug}
+          reviews={detail.reviews}
+          productName={product.title}
+        />
+      </Container>
+
+      <RelatedProducts
+        products={frequentlyBoughtTogether}
+        eyebrow="Illustrative suggestions"
+        title="Frequently bought together in this demo"
+        description="These pairings are sample merchandising choices, not purchase recommendations."
+        showCompare
+      />
+      <RelatedProducts
+        products={relatedProducts}
+        eyebrow="Same sample category"
+        title="Related products"
+        description="Explore more mock products from the same demonstration category."
+        showCompare
+      />
+    </CustomerShell>
   );
 }

@@ -163,12 +163,7 @@ export default function CategoryCatalogClient({ slug }: CategoryCatalogClientPro
                 onClearAll={catalog.clearFilters}
               />
 
-              <ProductGrid
-                products={result?.items ?? []}
-                savedSlugs={catalog.savedSlugs}
-                loading={catalog.state.loading}
-                onToggleSaved={catalog.toggleSaved}
-              />
+              <ProductGrid products={result?.items ?? []} loading={catalog.state.loading} />
 
               <Pagination
                 page={result?.page ?? 1}

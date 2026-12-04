@@ -1,0 +1,99 @@
+{
+  "url": "http://127.0.0.1:3100/preview/dashboard",
+  "results": [
+    {
+      "name": "desktop",
+      "width": 1440,
+      "height": 900,
+      "mobile": false,
+      "screenshot": "D:\\Github\\TradeOrbit\\docs\\audits\\screenshots\\admin-portal-phase-1\\desktop.png",
+      "overflow": false,
+      "audit": {
+        "scrollWidth": 1425,
+        "clientWidth": 1425,
+        "pageTitle": "Platform overview preview | TradeOrbit Admin",
+        "heading": "Platform overview",
+        "mainCount": 1,
+        "headerCount": 2,
+        "navLabels": [
+          "Breadcrumb",
+          "Admin navigation",
+          "Pagination"
+        ],
+        "currentPageCount": 4,
+        "firstFocusable": "Skip to main content",
+        "unresolvedFocusableCount": 0,
+        "unavailableControlCount": 9,
+        "fictionalMarkerCount": 50,
+        "previewNoticeVisible": true
+      },
+      "issues": []
+    },
+    {
+      "name": "tablet",
+      "width": 768,
+      "height": 1024,
+      "mobile": false,
+      "screenshot": "D:\\Github\\TradeOrbit\\docs\\audits\\screenshots\\admin-portal-phase-1\\tablet.png",
+      "overflow": false,
+      "audit": {
+        "scrollWidth": 753,
+        "clientWidth": 753,
+        "pageTitle": "Platform overview preview | TradeOrbit Admin",
+        "heading": "Platform overview",
+        "mainCount": 1,
+        "headerCount": 2,
+        "navLabels": [
+          "Breadcrumb",
+          "Admin navigation",
+          "Pagination"
+        ],
+        "currentPageCount": 4,
+        "firstFocusable": "Skip to main content",
+        "unresolvedFocusableCount": 0,
+        "unavailableControlCount": 9,
+        "fictionalMarkerCount": 50,
+        "previewNoticeVisible": true
+      },
+      "issues": []
+    },
+    {
+      "name": "mobile",
+      "width": 390,
+      "height": 844,
+      "mobile": true,
+      "screenshot": "D:\\Github\\TradeOrbit\\docs\\audits\\screenshots\\admin-portal-phase-1\\mobile.png",
+      "overflow": false,
+      "audit": {
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "pageTitle": "Platform overview preview | TradeOrbit Admin",
+        "heading": "Platform overview",
+        "mainCount": 1,
+        "headerCount": 2,
+        "navLabels": [
+          "Breadcrumb",
+          "Admin navigation",
+          "Pagination"
+        ],
+        "currentPageCount": 4,
+        "firstFocusable": "Skip to main content",
+        "unresolvedFocusableCount": 0,
+        "unavailableControlCount": 9,
+        "fictionalMarkerCount": 50,
+        "previewNoticeVisible": true
+      },
+      "issues": [],
+      "drawerState": {
+        "open": true,
+        "focused": "admin-nav-drawer-heading"
+      },
+      "mobileNavScreenshot": "D:\\Github\\TradeOrbit\\docs\\audits\\screenshots\\admin-portal-phase-1\\mobile-nav-open.png",
+      "drawerCloseState": {
+        "open": false,
+        "focused": "Open Admin navigation"
+      }
+    }
+  ],
+  "blockingIssues": 0
+}

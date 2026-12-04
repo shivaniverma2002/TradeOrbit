@@ -1,0 +1,371 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  REJECTED
+  TERMINATED
+}
+
+enum RoleScope {
+  GLOBAL
+  VENDOR
+  CUSTOMER
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MfaPolicy {
+  OPTIONAL
+  REQUIRED
+  CONFIGURABLE
+  DISABLED
+}
+
+enum UserRoleStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PHONE_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum MfaStatus {
+  PENDING
+  ACTIVE
+  DISABLED
+  RESET
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum LoginOutcome {
+  SUCCESS
+  FAILURE
+  LOCKED
+  MFA_CHALLENGE
+}
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+}
+
+enum ConsentStatus {
+  GRANTED
+  WITHDRAWN
+}
+
+enum VendorStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model User {
+  id                    String              @id @default(uuid()) @db.Uuid
+  email                 String
+  emailNormalized       String              @unique
+  phone                 String?             @unique
+  firstName             String
+  lastName              String
+  passwordHash          String
+  status                UserStatus          @default(PENDING_VERIFICATION)
+  emailVerifiedAt       DateTime?
+  phoneVerifiedAt       DateTime?
+  failedLoginCount      Int                 @default(0)
+  lockedUntil           DateTime?
+  mustChangePassword    Boolean             @default(false)
+  roleVersion           Int                 @default(1)
+  lastLoginAt           DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  deletedAt             DateTime?
+  sessions              Session[]
+  verificationTokens    VerificationToken[]
+  userRoles             UserRole[]
+  consentRecords        ConsentRecord[]
+  auditEvents           AuditLog[]          @relation("AuditActor")
+  loginHistory          LoginHistory[]
+  devices               Device[]
+  mfaEnrollment         MfaEnrollment?
+  mfaRecoveryCodes      MfaRecoveryCode[]
+  vendor                Vendor?
+  vendorApplications    VendorApplication[] @relation("VendorApplicant")
+  reviewedApplications  VendorApplication[] @relation("VendorApplicationReviewer")
+  grantedRoles          UserRole[]          @relation("RoleGranter")
+
+  @@index([status, createdAt])
+  @@index([emailNormalized, status])
+}
+
+model Role {
+  id          String          @id @default(uuid()) @db.Uuid
+  code        String          @unique
+  name        String
+  description String?
+  scope       RoleScope       @default(GLOBAL)
+  status      RoleStatus      @default(ACTIVE)
+  mfaPolicy   MfaPolicy       @default(OPTIONAL)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  userRoles   UserRole[]
+  permissions RolePermission[]
+
+  @@index([scope, status])
+}
+
+model Permission {
+  id          String          @id @default(uuid()) @db.Uuid
+  code        String          @unique
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime        @default(now())
+  roles       RolePermission[]
+
+  @@index([resource, action])
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.Uuid
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  createdAt    DateTime   @default(now())
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model UserRole {
+  id               String         @id @default(uuid()) @db.Uuid
+  userId           String         @db.Uuid
+  roleId           String         @db.Uuid
+  vendorId         String?        @db.Uuid
+  scopeKey         String         @default("GLOBAL")
+  status           UserRoleStatus @default(ACTIVE)
+  grantedByUserId  String?        @db.Uuid
+  grantedAt        DateTime       @default(now())
+  expiresAt        DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role             Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  vendor           Vendor?        @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  grantedBy        User?          @relation("RoleGranter", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId, scopeKey])
+  @@index([userId, status, expiresAt])
+  @@index([roleId, status])
+  @@index([vendorId, status])
+}
+
+model Session {
+  id                String        @id @default(uuid()) @db.Uuid
+  sessionTokenHash  String        @unique
+  familyId          String        @db.Uuid
+  userId            String        @db.Uuid
+  deviceId          String?       @db.Uuid
+  status            SessionStatus @default(ACTIVE)
+  restricted        Boolean       @default(false)
+  mfaSatisfied      Boolean       @default(false)
+  stepUpUntil       DateTime?
+  roleVersion       Int
+  csrfTokenHash     String?
+  ipHash            String?
+  userAgentHash     String?
+  lastSeenAt        DateTime      @default(now())
+  expiresAt         DateTime
+  absoluteExpiresAt DateTime
+  revokedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device            Device?       @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, expiresAt])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@index([status, absoluteExpiresAt])
+}
+
+model VerificationToken {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  purpose     TokenPurpose
+  tokenHash   String        @unique
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  revokedAt   DateTime?
+  attempts    Int           @default(0)
+  metadata    Json?
+  createdAt   DateTime      @default(now())
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([purpose, consumedAt, revokedAt])
+}
+
+model ConsentRecord {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  purpose     String
+  channel     String
+  status      ConsentStatus
+  source      String
+  recordedAt  DateTime      @default(now())
+  withdrawnAt DateTime?
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, recordedAt])
+  @@index([purpose, status])
+}
+
+model AuditLog {
+  id            String       @id @default(uuid()) @db.Uuid
+  actorUserId   String?      @db.Uuid
+  actorRoleCode String?
+  action        String
+  targetType    String
+  targetId      String?
+  outcome       AuditOutcome
+  reasonCode    String?
+  metadata      Json?
+  correlationId String?
+  ipHash        String?
+  userAgentHash String?
+  occurredAt    DateTime     @default(now())
+  actorUser     User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, occurredAt])
+  @@index([action, occurredAt])
+  @@index([targetType, targetId])
+  @@index([outcome, occurredAt])
+}
+
+model MfaEnrollment {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @unique @db.Uuid
+  status              MfaStatus
+  encryptedSecret     String
+  encryptionKeyId     String
+  encryptionKeyVersion Int      @default(1)
+  algorithm           String    @default("TOTP")
+  digits              Int       @default(6)
+  periodSeconds       Int       @default(30)
+  lastUsedTotpStep    Int?
+  enabledAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recoveryCodes       MfaRecoveryCode[]
+
+  @@index([status, enabledAt])
+}
+
+model MfaRecoveryCode {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @db.Uuid
+  enrollmentId String        @db.Uuid
+  codeHash     String        @unique
+  maskedHint   String
+  usedAt       DateTime?
+  createdAt    DateTime      @default(now())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollment   MfaEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@index([enrollmentId, usedAt])
+}
+
+model Device {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  label       String
+  browser     String?
+  os          String?
+  ipHash      String?
+  userAgentHash String?
+  firstSeenAt DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  revokedAt   DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions    Session[]
+
+  @@unique([userId, label])
+  @@index([userId, revokedAt])
+}
+
+model LoginHistory {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String?       @db.Uuid
+  emailHash     String
+  outcome       LoginOutcome
+  reasonCode    String?
+  ipHash        String?
+  userAgentHash String?
+  sessionId     String?
+  occurredAt    DateTime      @default(now())
+  user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAt])
+  @@index([emailHash, occurredAt])
+  @@index([outcome, occurredAt])
+}
+
+model Vendor {
+  id          String     @id @default(uuid()) @db.Uuid
+  ownerUserId String     @unique @db.Uuid
+  businessName String
+  status      VendorStatus @default(DRAFT)
+  approvedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  owner       User       @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  userRoles   UserRole[]
+
+  @@index([status, createdAt])
+}
+
+model VendorApplication {
+  id               String       @id @default(uuid()) @db.Uuid
+  applicantUserId  String       @db.Uuid
+  businessName     String
+  status           VendorStatus @default(SUBMITTED)
+  submittedAt      DateTime     @default(now())
+  reviewedAt       DateTime?
+  reviewerUserId   String?      @db.Uuid
+  metadata         Json?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  applicant        User         @relation("VendorApplicant", fields: [applicantUserId], references: [id], onDelete: Restrict)
+  reviewer         User?        @relation("VendorApplicationReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+
+  @@index([applicantUserId, status])
+  @@index([status, submittedAt])
+}
