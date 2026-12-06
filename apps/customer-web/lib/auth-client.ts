@@ -47,20 +47,30 @@ export type RegisterCredentials = {
   firstName: string;
   lastName: string;
   email: string;
-  phone: string;
+  phone?: string;
   password: string;
   confirmPassword: string;
   consentAccepted: boolean;
 };
 
-export type RegisterFailureKind = "unconfigured" | "network" | "service" | "generic";
+export type RegisterFailureKind =
+  | "unconfigured"
+  | "network"
+  | "service"
+  | "duplicate_phone"
+  | "duplicate_email"
+  | "validation"
+  | "rate_limited"
+  | "generic";
 
 export type RegisterFailure = {
   kind: RegisterFailureKind;
   code?: string;
 };
 
-export type RegisterResult = { ok: true } | { ok: false; failure: RegisterFailure };
+export type RegisterResult =
+  | { ok: true; emailDelivery?: { delivered: boolean; providerConfigured: boolean; reason?: string } }
+  | { ok: false; failure: RegisterFailure };
 
 /**
  * Maps a backend/API error into the existing login failure shape used by LoginForm.
@@ -133,9 +143,14 @@ export function mapLoginFailure(error: ApiError): LoginFailure {
 export function mapRegisterFailure(error: ApiError): RegisterFailure {
   if (error.code === "UNCONFIGURED") return { kind: "unconfigured", code: error.code };
   if (error.code === "NETWORK_ERROR") return { kind: "network", code: error.code };
+  // Genuine service/dependency outages only. Validation/conflict/rate-limit are not outages.
   if (error.status >= 500 || error.code === "INTERNAL_ERROR" || error.code === "DEPENDENCY_UNAVAILABLE") {
     return { kind: "service", code: error.code };
   }
+  if (error.code === "AUTH_DUPLICATE_PHONE") return { kind: "duplicate_phone", code: error.code };
+  if (error.code === "AUTH_DUPLICATE_EMAIL") return { kind: "duplicate_email", code: error.code };
+  if (error.code === "AUTH_RATE_LIMITED" || error.status === 429) return { kind: "rate_limited", code: error.code };
+  if (error.code === "VALIDATION_FAILED" || error.status === 400) return { kind: "validation", code: error.code };
   return { kind: "generic", code: error.code };
 }
 
@@ -202,13 +217,15 @@ export async function loginCustomer(credentials: LoginCredentials): Promise<Logi
  * - Registration may create a pending-verification account on backend; this function does not log in.
  */
 export async function registerCustomer(credentials: RegisterCredentials): Promise<RegisterResult> {
-  const result = await apiRequest<unknown>("auth/register", {
+  const phone = credentials.phone?.trim();
+  const result = await apiRequest<any>("auth/register", {
     method: "POST",
     body: {
       firstName: credentials.firstName.trim(),
       lastName: credentials.lastName.trim(),
       email: credentials.email.trim(),
-      phone: credentials.phone.trim(),
+      // Phone is optional: omit when empty so backend stores NULL.
+      ...(phone ? { phone } : {}),
       password: credentials.password,
       confirmPassword: credentials.confirmPassword,
       consentAccepted: credentials.consentAccepted
@@ -219,7 +236,7 @@ export async function registerCustomer(credentials: RegisterCredentials): Promis
     return { ok: false, failure: mapRegisterFailure(result.error) };
   }
 
-  return { ok: true };
+  return { ok: true, emailDelivery: result.data?.data?.emailDelivery ?? result.data?.emailDelivery };
 }
 
 /**

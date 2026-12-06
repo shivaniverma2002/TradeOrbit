@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { type FormEvent, useRef, useState } from "react";
 import Link from "next/link";
@@ -52,7 +52,7 @@ function feedbackForFailure(failure: LoginFailure): Feedback {
         tone: "info",
         title: isDevelopment ? "Sign-in is not connected yet" : "Sign-in temporarily unavailable",
         message: isDevelopment
-          ? "The login service is not configured. Set NEXT_PUBLIC_API_URL to the TradeOrbit API base URL before using this form."
+          ? "The login service is not configured. Set NEXT_PUBLIC_API_URL (or NEXT_PUBLIC_API_BASE_URL) to the TradeOrbit API base URL before using this form."
           : "Please try again later."
       };
     case "network":
@@ -258,7 +258,7 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
           Welcome back
         </h2>
         <p className="mt-2 text-sm leading-6 text-ink-500">
-          Sign in to continue to your TradeOrbit account.
+          Sign in with your email address to continue to your TradeOrbit account.
         </p>
       </header>
 
@@ -272,7 +272,7 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
         <LoginInput
           ref={identifierRef}
           id="identifier"
-          label="Email or phone number"
+          label="Email address"
           name="identifier"
           type="text"
           value={identifier}
@@ -282,8 +282,8 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
             setFeedback(null);
           }}
           error={fieldErrors.identifier}
-          hint="Use the email address or phone number linked to your account."
-          placeholder="name@example.com or +10000000000"
+          hint="Use the email address linked to your account."
+          placeholder="name@example.com"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -361,3 +361,4 @@ export default function LoginForm({ returnTo }: LoginFormProps) {
     </div>
   );
 }
+

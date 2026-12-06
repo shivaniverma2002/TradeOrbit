@@ -20,7 +20,11 @@ export class RegisterDto {
   @MaxLength(254)
   email!: string;
 
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().replace(/[^+\d]/g, '') : value))
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const normalized = value.trim().replace(/[^+\d]/g, '');
+    return normalized.length === 0 ? undefined : normalized;
+  })
   @IsOptional()
   @Matches(/^\+?[1-9]\d{6,14}$/)
   phone?: string;

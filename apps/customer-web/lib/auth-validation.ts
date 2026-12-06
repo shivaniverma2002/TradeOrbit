@@ -1,4 +1,4 @@
-export type LoginFieldErrors = {
+﻿export type LoginFieldErrors = {
   identifier?: string;
   password?: string;
 };
@@ -42,8 +42,9 @@ function validateEmailShape(value: string): string | undefined {
 function validatePhoneShape(value: string): string | undefined {
   const phone = value.trim();
 
+  // Phone is optional during registration; validate only when a value is provided.
   if (!phone) {
-    return "Enter your phone number.";
+    return undefined;
   }
 
   if (!/^\+?[\d\s().-]+$/.test(phone)) {
@@ -63,18 +64,14 @@ function validateIdentifierShape(identifier: string): string | undefined {
   const value = identifier.trim();
 
   if (!value) {
-    return "Enter your email address or phone number.";
+    return "Enter your email address.";
   }
 
-  if (value.includes("@")) {
-    if (!EMAIL_PATTERN.test(value)) {
-      return "Enter a valid email address.";
-    }
-
-    return undefined;
+  if (!EMAIL_PATTERN.test(value)) {
+    return "Enter a valid email address.";
   }
 
-  return validatePhoneShape(value);
+  return undefined;
 }
 
 export function validateLoginForm(identifier: string, password: string): LoginFieldErrors {
@@ -127,3 +124,4 @@ export function validateRegisterForm(values: RegisterFormValues): RegisterFieldE
 
   return errors;
 }
+

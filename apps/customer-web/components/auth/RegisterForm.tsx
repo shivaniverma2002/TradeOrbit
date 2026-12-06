@@ -40,10 +40,35 @@ function feedbackForFailure(failure: RegisterFailure): Feedback {
         message: "We could not reach the registration service. Check your connection and try again."
       };
     case "service":
+      // Only for genuine server/dependency/network outages.
       return {
         tone: "error",
         title: "Registration temporarily unavailable",
         message: "The registration service is temporarily unavailable. Please try again shortly."
+      };
+    case "duplicate_phone":
+      return {
+        tone: "error",
+        title: "Phone number already registered",
+        message: "This phone number is already registered. Please use another number or sign in."
+      };
+    case "duplicate_email":
+      return {
+        tone: "error",
+        title: "Email address already registered",
+        message: "This email address is already registered. Please sign in or use another email."
+      };
+    case "validation":
+      return {
+        tone: "error",
+        title: "Check your details",
+        message: "Please check the information you entered."
+      };
+    case "rate_limited":
+      return {
+        tone: "error",
+        title: "Too many attempts",
+        message: "Too many registration attempts. Please try again later."
       };
     case "generic":
     default:
@@ -144,11 +169,30 @@ export default function RegisterForm() {
       });
 
       if (result.ok) {
+        if (result.emailDelivery && result.emailDelivery.delivered === false) {
+          if (result.emailDelivery.reason === "not_requested") {
+            // Generic/neutral message for duplicate-email safe handling (no account enumeration).
+            setFeedback({
+              tone: "info",
+              title: "Check your email",
+              message: "If this email address can be used, follow the verification instructions sent to it."
+            });
+            return;
+          }
+          // Account was created but verification email was not delivered; be honest and actionable.
+          setFeedback({
+            tone: "error",
+            title: "Account created, but verification email was not sent",
+            message:
+              "Your account is pending email verification. We could not send the verification email right now. Please try again later or contact support."
+          });
+          return;
+        }
         setFeedback({
           tone: "info",
-          title: "Details submitted",
+          title: "Account created",
           message:
-            "The account remains pending email verification. This demonstration does not complete verification or sign you in."
+            "Check your email for a verification link. Your account remains pending verification until you confirm your email."
         });
         return;
       }
@@ -233,16 +277,16 @@ export default function RegisterForm() {
         <LoginInput
           ref={phoneRef}
           id="register-phone"
-          label="Phone number"
+          label="Phone number (optional)"
           name="phone"
           type="tel"
           value={values.phone}
           onChange={(event) => updateField("phone", event.target.value)}
           error={fieldErrors.phone}
+          hint="Optional. Add a phone number if you want to use it later for account recovery or updates."
           autoComplete="tel"
           placeholder="+10000000000"
           disabled={isSubmitting}
-          required
         />
 
         <PasswordInput

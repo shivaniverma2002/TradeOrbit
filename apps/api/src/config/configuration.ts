@@ -3,6 +3,13 @@ import { ConfigFactory } from '@nestjs/config';
 export type SameSite = 'lax' | 'strict' | 'none';
 export type MfaPolicySetting = 'OPTIONAL' | 'REQUIRED' | 'CONFIGURABLE' | 'DISABLED';
 
+/** Positive-integer rate limit window. */
+export interface RateLimitWindowConfig { limit: number; windowMs: number; }
+/** Registration account-creation IP abuse limits (no email-based account-creation limiter). */
+export interface RegistrationRateLimitConfig { ipBurst: RateLimitWindowConfig; ipDaily: RateLimitWindowConfig; }
+/** Vendor application rate-limit config (approved D4). */
+export interface VendorApplicationRateLimitConfig { emailPerHour: RateLimitWindowConfig; emailPerDay: RateLimitWindowConfig; ipBurst: RateLimitWindowConfig; ipDaily: RateLimitWindowConfig; }
+
 export interface AppConfiguration {
   app: {
     env: string;
@@ -49,6 +56,12 @@ export interface AppConfiguration {
     phoneOtpTtlMs: number;
     phoneOtpMaxAttempts: number;
     deliveryMfaPolicy: MfaPolicySetting;
+    /** Customer registration IP-only abuse limits (configurable, validated). */
+    registrationRateLimit: RegistrationRateLimitConfig;
+    /** Approved D4 limits for POST /api/v1/vendor/applications. */
+    vendorApplicationRateLimit: VendorApplicationRateLimitConfig;
+    /** Verification-email send limits (per account/email + IP + resend cooldown). */
+    verificationEmailSend: { cooldownMs: number; perAccountPerHour: number; perAccountPerDay: number; perIpPerHour: number; perIpPerDay: number; };
   };
   token: {
     hashPepper: string;
@@ -190,7 +203,25 @@ export const loadConfiguration: ConfigFactory<AppConfiguration> = () => {
       revokedSessionRetentionDays: integer('AUTH_REVOKED_SESSION_RETENTION_DAYS', 90, 1),
       phoneOtpTtlMs: integer('AUTH_PHONE_OTP_TTL_MINUTES', 10, 1) * MINUTE,
       phoneOtpMaxAttempts: integer('AUTH_PHONE_OTP_MAX_ATTEMPTS', 5, 1),
-      deliveryMfaPolicy: mfaPolicy('AUTH_DELIVERY_MFA_POLICY', 'OPTIONAL')
+      deliveryMfaPolicy: mfaPolicy('AUTH_DELIVERY_MFA_POLICY', 'OPTIONAL'),
+      // Customer registration: IP-only abuse limits (no email-based account-creation limiter). Redis fails closed.
+      registrationRateLimit: {
+        ipBurst: { limit: integer('AUTH_REGISTRATION_IP_BURST_LIMIT', 10, 1), windowMs: integer('AUTH_REGISTRATION_IP_BURST_WINDOW_MS', 10 * MINUTE, 1000) },
+        ipDaily: { limit: integer('AUTH_REGISTRATION_IP_DAILY_LIMIT', 100, 1), windowMs: integer('AUTH_REGISTRATION_IP_DAILY_WINDOW_MS', DAY, 1000) }
+      },
+      vendorApplicationRateLimit: {
+        emailPerHour: { limit: integer('AUTH_VENDOR_APPLICATION_EMAIL_LIMIT_PER_HOUR', 2, 1), windowMs: integer('AUTH_VENDOR_APPLICATION_EMAIL_WINDOW_HOUR_MS', HOUR, 1000) },
+        emailPerDay: { limit: integer('AUTH_VENDOR_APPLICATION_EMAIL_LIMIT_PER_DAY', 5, 1), windowMs: integer('AUTH_VENDOR_APPLICATION_EMAIL_WINDOW_DAY_MS', DAY, 1000) },
+        ipBurst: { limit: integer('AUTH_VENDOR_APPLICATION_IP_BURST_LIMIT', 5, 1), windowMs: integer('AUTH_VENDOR_APPLICATION_IP_BURST_WINDOW_MS', 10 * MINUTE, 1000) },
+        ipDaily: { limit: integer('AUTH_VENDOR_APPLICATION_IP_DAILY_LIMIT', 20, 1), windowMs: integer('AUTH_VENDOR_APPLICATION_IP_DAILY_WINDOW_MS', DAY, 1000) }
+      },
+      verificationEmailSend: {
+        cooldownMs: integer('AUTH_VERIFICATION_EMAIL_COOLDOWN_MS', 60 * 1000, 1000),
+        perAccountPerHour: integer('AUTH_VERIFICATION_EMAIL_ACCOUNT_LIMIT_PER_HOUR', 2, 1),
+        perAccountPerDay: integer('AUTH_VERIFICATION_EMAIL_ACCOUNT_LIMIT_PER_DAY', 5, 1),
+        perIpPerHour: integer('AUTH_VERIFICATION_EMAIL_IP_LIMIT_PER_HOUR', 10, 1),
+        perIpPerDay: integer('AUTH_VERIFICATION_EMAIL_IP_LIMIT_PER_DAY', 30, 1)
+      }
     },
     token: {
       hashPepper,

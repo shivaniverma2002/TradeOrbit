@@ -30,16 +30,11 @@ export class IdentityService {
   }
 
   async findByEmailOrPhone(identifier: string): Promise<User | null> {
-    const normalized = identifier.trim();
+    // Login identifier is email-only. Phone is optional and not a unique identifier.
+    const normalized = identifier.trim().toLowerCase();
     if (!normalized) return null;
     return this.prisma.user.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [
-          { emailNormalized: normalized.toLowerCase() },
-          { phone: normalized.replace(/[^+\d]/g, '') }
-        ]
-      }
+      where: { deletedAt: null, emailNormalized: normalized }
     });
   }
 

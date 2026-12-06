@@ -5,13 +5,14 @@ import { AppConfiguration } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/services/audit.service';
 import { CryptoService } from '../common/services/crypto.service';
-import { NotificationService } from '../common/services/notification.service';
+import { NotificationService, type NotificationResult } from '../common/services/notification.service';
 import { RateLimitService } from '../common/services/rate-limit.service';
 import { TokenHashService } from '../common/services/token-hash.service';
 import { SessionService } from '../auth/session.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import { normalizeEmail } from '../common/utils/normalization';
+import { RequestContextService } from '../common/services/request-context.service';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -24,6 +25,7 @@ export class VerificationService {
   private readonly phoneOtpMaxAttempts: number;
   private readonly resendPerHour: number;
   private readonly resendPerDay: number;
+  private readonly verificationEmailSend: { cooldownMs: number; perAccountPerHour: number; perAccountPerDay: number; perIpPerHour: number; perIpPerDay: number };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -33,7 +35,8 @@ export class VerificationService {
     private readonly notification: NotificationService,
     private readonly audit: AuditService,
     private readonly rateLimit: RateLimitService,
-    private readonly sessions: SessionService
+    private readonly sessions: SessionService,
+    private readonly requestContext: RequestContextService
   ) {
     const auth = config.get('auth', { infer: true });
     this.verificationTokenTtlMs = auth.verificationTokenTtlMs;
@@ -42,6 +45,7 @@ export class VerificationService {
     this.phoneOtpMaxAttempts = auth.phoneOtpMaxAttempts;
     this.resendPerHour = auth.verificationResendPerHour;
     this.resendPerDay = auth.verificationResendPerDay;
+    this.verificationEmailSend = auth.verificationEmailSend;
   }
 
   async issueEmailVerification(userId: string, email: string): Promise<string> {
@@ -55,19 +59,56 @@ export class VerificationService {
   async resendEmailVerification(email: string): Promise<void> {
     const normalized = normalizeEmail(email);
     const user = await this.prisma.user.findFirst({ where: { emailNormalized: normalized, deletedAt: null } });
+    // Anti-enumeration: return silently when account is missing/verified/not pending.
     if (!user || user.emailVerifiedAt || user.status !== UserStatus.PENDING_VERIFICATION) return;
+    await this.sendVerificationEmailWithLimits(user.id, user.email, 'resend');
+  }
 
-    await this.assertResendAllowed(`email-verify:${this.tokenHash.hash(user.id, 'resend')}`);
-    const token = await this.issueEmailVerification(user.id, user.email);
-    const result = await this.notification.sendVerificationEmail(user.id, user.email, token);
+  /**
+   * Sends initial verification email for a newly created account.
+   * Token is passed in (already created with account) so duplicate-email safe-resend can issue a new token.
+   */
+  async sendInitialVerification(userId: string, email: string, rawToken: string): Promise<NotificationResult> {
+    await this.assertVerificationEmailSendAllowed(userId);
+    return this.notification.sendVerificationEmail(userId, email, rawToken);
+  }
+
+  /**
+   * Resends verification for a known pending account (used by registration duplicate-email flow).
+   * Issues a fresh token and applies cooldown/per-account/per-IP limits.
+   */
+  async resendVerificationForKnownUser(userId: string, email: string): Promise<NotificationResult> {
+    return this.sendVerificationEmailWithLimits(userId, email, 'registration-resend');
+  }
+
+  private async sendVerificationEmailWithLimits(userId: string, email: string, source: 'resend' | 'registration-resend'): Promise<NotificationResult> {
+    await this.assertVerificationEmailSendAllowed(userId);
+    const token = await this.issueEmailVerification(userId, email);
+    const result = await this.notification.sendVerificationEmail(userId, email, token);
     await this.audit.record({
-      actorUserId: user.id,
+      actorUserId: userId,
       action: 'AUTH_VERIFICATION_EMAIL_RESENT',
       targetType: 'USER',
-      targetId: user.id,
+      targetId: userId,
       outcome: 'SUCCESS',
-      metadata: { delivered: result.delivered, providerConfigured: result.providerConfigured }
+      metadata: { delivered: result.delivered, providerConfigured: result.providerConfigured, source }
     });
+    return result;
+  }
+
+  /**
+   * Verification-email send limits (separate from account creation): cooldown + per-account + per-IP.
+   * Keys use hashed IDs only; fail-closed via RateLimitService.
+   */
+  private async assertVerificationEmailSendAllowed(userId: string): Promise<void> {
+    const accountHash = this.tokenHash.hash(userId, 'verify-email-account');
+    await this.rateLimit.assertCooldown(`verify-email:cooldown:${accountHash}`, this.verificationEmailSend.cooldownMs);
+    await this.rateLimit.assertAllowed(`verify-email:account:hour:${accountHash}`, this.verificationEmailSend.perAccountPerHour, HOUR);
+    await this.rateLimit.assertAllowed(`verify-email:account:day:${accountHash}`, this.verificationEmailSend.perAccountPerDay, DAY);
+    const ipHash = this.requestContext.get()?.ipHash;
+    if (!ipHash) return; // no shared unknown bucket
+    await this.rateLimit.assertAllowed(`verify-email:ip:hour:${ipHash}`, this.verificationEmailSend.perIpPerHour, HOUR);
+    await this.rateLimit.assertAllowed(`verify-email:ip:day:${ipHash}`, this.verificationEmailSend.perIpPerDay, DAY);
   }
 
   async verifyEmail(token: string): Promise<void> {
@@ -174,15 +215,10 @@ export class VerificationService {
   }
 
   async requestPasswordReset(identifier: string): Promise<void> {
-    const user = await this.prisma.user.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [
-          { emailNormalized: identifier.trim().toLowerCase() },
-          { phone: identifier.replace(/[^+\d]/g, '') }
-        ]
-      }
-    });
+    // Password reset lookup by email only (phone is not a unique/verified auth identifier).
+    const normalized = normalizeEmail(identifier);
+    if (!normalized) return;
+    const user = await this.prisma.user.findFirst({ where: { deletedAt: null, emailNormalized: normalized } });
     if (!user) return;
 
     await this.assertResendAllowed(`password-reset:${this.tokenHash.hash(user.id, 'resend')}`);

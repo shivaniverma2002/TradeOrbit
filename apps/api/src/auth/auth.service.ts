@@ -1,8 +1,8 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditOutcome, LoginOutcome, Prisma, UserStatus } from '@prisma/client';
 import type { Response } from 'express';
-import { AppConfiguration } from '../config/configuration';
+import { AppConfiguration, RegistrationRateLimitConfig, VendorApplicationRateLimitConfig } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/services/audit.service';
 import { CryptoService } from '../common/services/crypto.service';
@@ -13,6 +13,7 @@ import { TokenHashService } from '../common/services/token-hash.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import { IdentityService } from '../identity/identity.service';
+import { normalizeEmail } from '../common/utils/normalization';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { VendorApplicationDto } from './dto/vendor-application.dto';
@@ -26,6 +27,11 @@ export interface RegisterResult {
   userId: string;
   email: string;
   status: 'PENDING_VERIFICATION';
+  emailDelivery: {
+    delivered: boolean;
+    providerConfigured: boolean;
+    reason?: string;
+  };
 }
 
 export interface VendorApplicationResult {
@@ -53,10 +59,13 @@ const STEP_UP_DURATION_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
   private dummyPasswordHash = '';
   private readonly verificationTokenTtlMs: number;
   private readonly maxFailedLogins: number;
   private readonly loginLockoutMs: number;
+  private readonly registrationRateLimit: RegistrationRateLimitConfig;
+  private readonly vendorApplicationRateLimit: VendorApplicationRateLimitConfig;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -76,6 +85,8 @@ export class AuthService implements OnModuleInit {
     this.verificationTokenTtlMs = auth.verificationTokenTtlMs;
     this.maxFailedLogins = auth.maxFailedLogins;
     this.loginLockoutMs = auth.loginLockoutMs;
+    this.registrationRateLimit = auth.registrationRateLimit;
+    this.vendorApplicationRateLimit = auth.vendorApplicationRateLimit;
   }
 
   async onModuleInit(): Promise<void> {
@@ -83,65 +94,85 @@ export class AuthService implements OnModuleInit {
   }
 
   async register(dto: RegisterDto): Promise<RegisterResult> {
+    // 1) DTO validation already happened in ValidationPipe (malformed requests rejected before controller/service).
+    // 2) Cheap/basic validation first (no rate-limit consumption on malformed/basic-invalid input).
+    const normalizedEmail = this.requireNormalizedEmail(dto.email);
     if (dto.consentAccepted !== true) {
       throw new AppException(400, ErrorCode.VALIDATION_FAILED, 'Consent must be accepted.');
     }
+    // 3) Abuse controls before expensive work (DB/password hashing/email). IP-only; Redis fail-closed.
+    await this.assertRegistrationRateLimit('register', this.registrationRateLimit);
+
     const customerRole = await this.prisma.role.findUnique({ where: { code: 'CUSTOMER' } });
     if (!customerRole) throw new Error('CUSTOMER role is missing');
 
     const rawToken = this.crypto.randomToken(32);
     const tokenHash = this.tokenHash.hash(rawToken, 'EMAIL_VERIFICATION');
     let userId = '';
+    let existingUnverified = false;
 
     try {
       const user = await this.prisma.user.create({
         data: {
           email: dto.email,
-          emailNormalized: dto.email.trim().toLowerCase(),
-          phone: dto.phone,
+          emailNormalized: normalizedEmail,
+          phone: dto.phone ?? null, // optional; NULL when not provided
           firstName: dto.firstName,
           lastName: dto.lastName,
           passwordHash: await this.crypto.hashPassword(dto.password),
           status: UserStatus.PENDING_VERIFICATION,
           userRoles: { create: { roleId: customerRole.id, status: 'ACTIVE' } },
           consentRecords: {
-            create: {
-              purpose: 'MARKETPLACE_ACCOUNT',
-              channel: 'EMAIL',
-              status: 'GRANTED',
-              source: 'REGISTRATION_FORM'
-            }
+            create: { purpose: 'MARKETPLACE_ACCOUNT', channel: 'EMAIL', status: 'GRANTED', source: 'REGISTRATION_FORM' }
           },
           verificationTokens: {
-            create: {
-              purpose: 'EMAIL_VERIFICATION',
-              tokenHash,
-              expiresAt: new Date(Date.now() + this.verificationTokenTtlMs)
-            }
+            create: { purpose: 'EMAIL_VERIFICATION', tokenHash, expiresAt: new Date(Date.now() + this.verificationTokenTtlMs) }
           }
         }
       });
       userId = user.id;
     } catch (error) {
-      this.throwRegistrationConflict(error);
+      // Duplicate email: never create duplicate account / never change password.
+      // For unverified existing account, attempt safe resend under verification-email limits.
+      // Response is generic to avoid account enumeration.
+      const existing = await this.handleDuplicateRegistrationEmail(error, normalizedEmail);
+      if (!existing) this.throwRegistrationConflict(error);
+      if (existing.unverified) {
+        await this.verification.resendVerificationForKnownUser(existing.id, dto.email);
+      }
+      return { userId: existing.id, email: dto.email, status: 'PENDING_VERIFICATION', emailDelivery: { delivered: false, providerConfigured: false, reason: 'not_requested' } };
     }
 
-    const emailResult = await this.notification.sendVerificationEmail(userId, dto.email, rawToken);
+    // Verification email send is separately rate-limited (cooldown + per-account + per-IP).
+    const delivery = await this.verification.sendInitialVerification(userId, dto.email, rawToken);
     await this.audit.record({
       actorUserId: userId,
       action: 'AUTH_REGISTRATION_COMPLETED',
       targetType: 'USER',
       targetId: userId,
       outcome: 'SUCCESS',
-      metadata: { delivered: emailResult.delivered, providerConfigured: emailResult.providerConfigured }
+      metadata: { delivered: delivery.delivered, providerConfigured: delivery.providerConfigured }
     });
-    return { userId, email: dto.email, status: 'PENDING_VERIFICATION' };
+    return {
+      userId,
+      email: dto.email,
+      status: 'PENDING_VERIFICATION',
+      emailDelivery: { delivered: delivery.delivered, providerConfigured: delivery.providerConfigured, reason: delivery.reason }
+    };
   }
 
   async registerVendorApplication(dto: VendorApplicationDto): Promise<VendorApplicationResult> {
+    // 1) Structural DTO validation already happened in ValidationPipe.
+    // 2) Normalize and validate email before rate limiting so malformed emails cannot create limiter keys.
+    const normalizedEmail = this.requireNormalizedEmail(dto.email);
+    // 3-4) Apply approved limits before business-rule checks and expensive/side-effecting work.
+    await this.assertRegistrationRateLimit('vendor-application', normalizedEmail, this.vendorApplicationRateLimit);
+
+    // 5) Business-rule validation after limiter (valid email has already been counted).
     if (dto.consentAccepted !== true) {
       throw new AppException(400, ErrorCode.VALIDATION_FAILED, 'Consent must be accepted.');
     }
+
     const customerRole = await this.prisma.role.findUnique({ where: { code: 'CUSTOMER' } });
     const ownerRole = await this.prisma.role.findUnique({ where: { code: 'VENDOR_OWNER' } });
     if (!customerRole || !ownerRole) throw new Error('Vendor roles are missing');
@@ -157,7 +188,7 @@ export class AuthService implements OnModuleInit {
           data: {
             email: dto.email,
             emailNormalized: dto.email.trim().toLowerCase(),
-            phone: dto.phone,
+          phone: dto.phone ?? null,
             firstName: dto.firstName,
             lastName: dto.lastName,
             passwordHash: await this.crypto.hashPassword(dto.password),
@@ -544,14 +575,94 @@ export class AuthService implements OnModuleInit {
     void response;
   }
 
+  /**
+   * Normalizes and validates an email before it is used for rate-limit keys.
+   *
+   * Why this exists:
+   * - The limiter must not create Redis keys for malformed/blank emails.
+   * - Normalization ensures equivalent inputs (case/whitespace differences) map to
+   *   the same counter bucket, preventing trivial bypass.
+   */
+  private requireNormalizedEmail(email: string): string {
+    const normalizedEmail = normalizeEmail(email);
+    // Basic defensive check: DTO validation should catch invalid emails, but this keeps
+    // the limiter safe if the service is reused from another internal call path.
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      throw new AppException(400, ErrorCode.VALIDATION_FAILED, 'A valid email address is required.');
+    }
+    return normalizedEmail;
+  }
+
+  /**
+   * Enforces registration/vendor abuse limits before expensive side effects.
+   *
+   * Security notes:
+   * - Customer registration is IP-only (no email-based account-creation limiter) to avoid email DoS/enumeration pressure.
+   * - Vendor application keeps approved email+IP limits (D4) because it has higher-cost side effects.
+   * - IP is taken only from request context hash (trusted/direct IP as configured). No raw IP/email stored in Redis keys.
+   * - Missing/untrusted IP: skip IP dimension (never use shared "unknown" key) and log a non-PII warning.
+   * - Redis limiter is fail-closed (RateLimitService throws DEPENDENCY_UNAVAILABLE on Redis errors).
+   */
+  private async assertRegistrationRateLimit(
+    action: 'register',
+    config: RegistrationRateLimitConfig
+  ): Promise<void>;
+  private async assertRegistrationRateLimit(
+    action: 'vendor-application',
+    normalizedEmail: string,
+    config: VendorApplicationRateLimitConfig
+  ): Promise<void>;
+  private async assertRegistrationRateLimit(
+    action: 'register' | 'vendor-application',
+    emailOrConfig: string | RegistrationRateLimitConfig,
+    maybeConfig?: VendorApplicationRateLimitConfig
+  ): Promise<void> {
+    const normalizedEmail = typeof emailOrConfig === 'string' ? emailOrConfig : undefined;
+    const config = (typeof emailOrConfig === 'string' ? maybeConfig : emailOrConfig) as
+      | RegistrationRateLimitConfig
+      | VendorApplicationRateLimitConfig;
+
+    if (action === 'vendor-application' && normalizedEmail) {
+      const vendorConfig = config as VendorApplicationRateLimitConfig;
+      const emailHash = this.tokenHash.hash(normalizedEmail, `${action}:email`);
+      await this.rateLimit.assertAllowed(`${action}:email:hour:${emailHash}`, vendorConfig.emailPerHour.limit, vendorConfig.emailPerHour.windowMs);
+      await this.rateLimit.assertAllowed(`${action}:email:day:${emailHash}`, vendorConfig.emailPerDay.limit, vendorConfig.emailPerDay.windowMs);
+    }
+
+    const ipHash = this.requestContext.get()?.ipHash;
+    if (!ipHash) {
+      this.logger.warn({ event: 'rate_limit.ip_unavailable', action, ipDimension: 'skipped' });
+      return;
+    }
+    const ipConfig = config as RegistrationRateLimitConfig;
+    await this.rateLimit.assertAllowed(`${action}:ip:burst:${ipHash}`, ipConfig.ipBurst.limit, ipConfig.ipBurst.windowMs);
+    await this.rateLimit.assertAllowed(`${action}:ip:day:${ipHash}`, ipConfig.ipDaily.limit, ipConfig.ipDaily.windowMs);
+  }
+
+  /**
+   * Handles duplicate-email registration safely.
+   * - Never creates a duplicate account and never changes the existing password.
+   * - If existing account is unverified, caller may resend verification through anti-abuse controls.
+   * - Returns null when the error is not a duplicate-email conflict.
+   */
+  private async handleDuplicateRegistrationEmail(
+    error: unknown,
+    normalizedEmail: string
+  ): Promise<{ id: string; unverified: boolean } | null> {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return null;
+    const target = Array.isArray(error.meta?.target) ? (error.meta?.target as string[]) : [];
+    if (!target.some((field) => String(field).includes('email'))) return null;
+    const existing = await this.prisma.user.findFirst({ where: { emailNormalized: normalizedEmail, deletedAt: null }, select: { id: true, status: true, emailVerifiedAt: true } });
+    if (!existing) return null;
+    return { id: existing.id, unverified: !existing.emailVerifiedAt && existing.status === UserStatus.PENDING_VERIFICATION };
+  }
+
   private throwRegistrationConflict(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const target = Array.isArray(error.meta?.target) ? (error.meta?.target as string[]) : [];
-      if (target.some((field) => field.includes('phone'))) {
-        throw new AppException(409, ErrorCode.AUTH_DUPLICATE_PHONE, 'Phone number is already registered.');
-      }
+      // Email is the only unique customer identity field; phone is intentionally not unique.
       throw new AppException(409, ErrorCode.AUTH_DUPLICATE_EMAIL, 'Email address is already registered.');
     }
     throw error;
   }
 }
+

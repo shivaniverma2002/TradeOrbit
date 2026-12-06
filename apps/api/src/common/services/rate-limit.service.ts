@@ -37,6 +37,7 @@ export class RateLimitService {
         retryAfterMs: ttl > 0 ? ttl : windowMs
       };
     } catch {
+      // Fail closed: if Redis is unavailable we deny security-sensitive operations.
       throw new ServiceUnavailableException({
         code: ErrorCode.DEPENDENCY_UNAVAILABLE,
         message: 'Security service is temporarily unavailable.'
@@ -49,5 +50,13 @@ export class RateLimitService {
     if (!result.allowed) {
       throw new AppException(429, ErrorCode.AUTH_RATE_LIMITED, 'Too many attempts. Please try again later.');
     }
+  }
+
+  /**
+   * Enforces a cooldown window (limit=1). Used for resend cooldowns.
+   * Atomic via the same INCR+PEXPIRE script; fail-closed on Redis errors.
+   */
+  async assertCooldown(key: string, windowMs: number): Promise<void> {
+    await this.assertAllowed(key, 1, windowMs);
   }
 }

@@ -88,7 +88,8 @@ model User {
   id                    String              @id @default(uuid()) @db.Uuid
   email                 String
   emailNormalized       String              @unique
-  phone                 String?             @unique
+  // Phone is optional and intentionally NOT unique (multiple customers may share a number; not used as unique identifier).
+  phone                 String?
   firstName             String
   lastName              String
   passwordHash          String
