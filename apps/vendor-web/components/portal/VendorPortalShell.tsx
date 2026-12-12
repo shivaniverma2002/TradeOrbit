@@ -6,6 +6,7 @@ import { VendorPortalHeader } from "./VendorPortalHeader";
 import { VendorSidebar } from "./VendorSidebar";
 import { SampleDataNotice } from "./SampleDataNotice";
 import { VendorStoreProvider } from "@/lib/vendor-store";
+import { VendorPortalGuard } from "@/components/auth/VendorPortalGuard";
 
 export function VendorPortalShell({ children }: Readonly<{ children: ReactNode }>) {
   const [collapsed, setCollapsed] = useState(false);
@@ -49,8 +50,10 @@ export function VendorPortalShell({ children }: Readonly<{ children: ReactNode }
             <VendorPortalHeader mobileOpen={mobileOpen} onOpenSidebar={openMobileSidebar} />
             <main id="portal-main" className="px-5 pb-12 pt-6 sm:px-8">
               <div className="mx-auto w-full max-w-7xl">
-                <SampleDataNotice />
-                {children}
+                <VendorPortalGuard>
+                  <SampleDataNotice />
+                  {children}
+                </VendorPortalGuard>
               </div>
             </main>
           </div>
@@ -59,3 +62,4 @@ export function VendorPortalShell({ children }: Readonly<{ children: ReactNode }
     </VendorStoreProvider>
   );
 }
+

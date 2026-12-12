@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { PermissionHint } from "@/components/portal/PermissionHint";
 import { PortalPageHeader } from "@/components/portal/PortalPageHeader";
-import { StoreProfileForm } from "@/components/store/StoreProfileForm";
+import { VendorProfileSettings } from "@/components/store/VendorProfileSettings";
 
 export const metadata: Metadata = {
   title: "Store profile",
-  description: "Sample-only vendor storefront profile preview."
+  description: "Vendor business profile settings."
 };
 
 export default function StoreProfilePage() {
@@ -13,10 +13,10 @@ export default function StoreProfilePage() {
     <>
       <PortalPageHeader
         title="Store profile"
-        description="Edit illustrative storefront details and review the customer-facing preview. Changes remain local to this browser session."
+        description="View and update your vendor business profile using the live backend API."
       />
       <div className="space-y-6">
-        <StoreProfileForm />
+        <VendorProfileSettings />
         <PermissionHint />
       </div>
     </>

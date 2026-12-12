@@ -10,8 +10,8 @@ export function SampleDataNotice({ children }: Readonly<{ children?: ReactNode }
       <div>
         {children ?? (
           <>
-            Figures, orders, analytics, notifications, storefront details, products and import reports are illustrative
-            demo data. No vendor account, authentication, approval, upload or live delivery is connected.
+            Figures, orders, analytics, storefront details, products and import reports are illustrative demo data.
+            No live backend is connected for these sample sections.
           </>
         )}
       </div>

@@ -112,6 +112,20 @@ export function validateKyc(values: {
   return errors;
 }
 
+export function validateMfa(values: { code: string; recoveryCode: string }, method: "code" | "recovery"): FieldErrors {
+  const errors: FieldErrors = {};
+  if (method === "code") {
+    const code = values.code.trim();
+    if (!code) errors.code = "Enter the 6-digit code.";
+    else if (!/^\d{6}$/.test(code)) errors.code = "Enter a valid 6-digit code.";
+  } else {
+    const recovery = values.recoveryCode.trim();
+    if (!recovery) errors.recoveryCode = "Enter a recovery code.";
+    else if (recovery.length < 10 || recovery.length > 128) errors.recoveryCode = "Use a valid recovery code.";
+  }
+  return errors;
+}
+
 export function hasErrors(errors: FieldErrors): boolean {
   return Object.values(errors).some(Boolean);
 }
